@@ -76,7 +76,7 @@ Schritt für Schritt vom leeren Host bis zum umgestellten JBoss:
 
 - Linux (Varianten A-C), mit Testlauf in einer VM:
   [docs/installation-linux.md](docs/installation-linux.md)
-- Nur Windows (Variante D, Caddy, noch ungetestet):
+- Nur Windows (Variante D, Caddy, mit Testlauf ohne Let's Encrypt):
   [docs/installation-windows.md](docs/installation-windows.md)
 - Weitere Instanz auf einem eingerichteten Host:
   [docs/neue-instanz.md](docs/neue-instanz.md)

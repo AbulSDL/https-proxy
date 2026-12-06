@@ -10,8 +10,13 @@
 source "$(dirname "$0")/lib.sh"
 host_laden
 
-dc run --rm certbot renew --non-interactive --quiet
 rc=0
+# Scheitert die Erneuerung einer Domain, trotzdem weitermachen: die übrigen
+# sind womöglich schon erneuert und brauchen den Reload unten.
+if ! dc run --rm certbot renew --non-interactive --quiet; then
+    warnung "certbot renew meldet einen Fehler - die certbot-Meldung steht direkt darüber"
+    rc=1
+fi
 
 declare -A geprueft=()
 for s in $SITES; do

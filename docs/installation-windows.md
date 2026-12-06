@@ -1,8 +1,11 @@
 # Installation beim Kunden - Windows mit Caddy (Variante D)
 
-> **Stand: noch nicht auf einem Windows-Server getestet.** Vor dem ersten
-> Kundeneinsatz einmal in einer Windows-VM durchspielen und diese
-> Anleitung dabei korrigieren.
+> **Stand:** Auf Windows 11 mit echtem JBoss durchgespielt, aber **ohne
+> Let's Encrypt** (Testmodus, siehe [Testlauf ohne Let's Encrypt](#testlauf-ohne-lets-encrypt)):
+> Dienst, Weiterleitung, Prüfskript als geplante Aufgabe, Fehlermail.
+> **Noch nicht getestet:** echtes Zertifikat (auch der Probelauf mit
+> `acme_ca`), Windows Server, Firewall-Regel und Neustart. Beim ersten
+> Kundeneinsatz darauf achten und die Anleitung ergänzen.
 
 Für Kunden, die nur Windows wollen: [Caddy](https://caddyserver.com) läuft
 als Windows-Dienst auf **demselben** Server wie der JBoss, holt das
@@ -95,7 +98,7 @@ Dienst `W3SVC` beenden und deaktivieren.
 
 ```powershell
 mkdir C:\caddy, C:\caddy\log
-Invoke-WebRequest "https://caddyserver.com/api/download?os=windows&arch=amd64" -OutFile C:\caddy\caddy.exe
+Invoke-WebRequest -UseBasicParsing "https://caddyserver.com/api/download?os=windows&arch=amd64" -OutFile C:\caddy\caddy.exe
 C:\caddy\caddy.exe version
 ```
 
@@ -103,9 +106,12 @@ Vorlagen aus dem Repo:
 
 ```powershell
 $r = 'https://raw.githubusercontent.com/AbulSDL/https-proxy/main/windows'
-Invoke-WebRequest "$r/Caddyfile.example" -OutFile C:\caddy\Caddyfile
-Invoke-WebRequest "$r/pruefung.ps1"      -OutFile C:\caddy\pruefung.ps1
+Invoke-WebRequest -UseBasicParsing "$r/Caddyfile.example" -OutFile C:\caddy\Caddyfile
+Invoke-WebRequest -UseBasicParsing "$r/pruefung.ps1"      -OutFile C:\caddy\pruefung.ps1
 ```
+
+`-UseBasicParsing`: Ohne den Schalter bricht `Invoke-WebRequest` auf
+manchen Windows Servern ab, weil es den Internet Explorer benutzen will.
 
 ## 3. Caddyfile anpassen
 
@@ -117,6 +123,13 @@ Alle `<...>` ersetzen: `email`, Domain, JBoss-Port. Für den ersten Lauf
 die Zeile `acme_ca ...staging...` **einkommentieren** (`#` entfernen) - das
 ist der Probelauf gegen die Let's-Encrypt-Testumgebung, wie
 `cert-issue.sh --trocken`.
+
+Die Vorlage schaltet mit `admin off` die Verwaltungsschnittstelle von Caddy
+(`localhost:2019`) ab. Sie hat keine Anmeldung - jeder angemeldete Benutzer
+könnte sonst den als SYSTEM laufenden Caddy umkonfigurieren und z. B.
+beliebige Dateien ausliefern lassen. Folge: `caddy reload` geht nicht,
+Änderungen am Caddyfile wirken nach einem **Neustart des Dienstes**
+(`sc.exe stop caddy` und `sc.exe start caddy`, rund eine Sekunde Unterbrechung).
 
 Notepad speichert gern `Caddyfile.txt`: beim Speichern "Alle Dateien"
 wählen.
@@ -170,7 +183,10 @@ warten.
 **Echtes Zertifikat:** `acme_ca`-Zeile wieder auskommentieren, dann
 
 ```powershell
-C:\caddy\caddy.exe reload --config C:\caddy\Caddyfile
+C:\caddy\caddy.exe validate --config C:\caddy\Caddyfile
+sc.exe stop caddy
+sc.exe start caddy
+Start-Sleep 15
 Get-Content C:\caddy\log\caddy.log -Tail 20
 ```
 
@@ -192,12 +208,26 @@ Die Zertifikate liegen unter
 notepad C:\caddy\pruefung.ps1          # Werte oben im Skript anpassen
 ```
 
+- `$Domain` genau wie im Caddyfile - sonst meldet das Skript „Kein TLS“.
+- Texte in `'...'`, Zahlen ohne (`$SmtpPort = 587`).
+- `$SmtpPort`: meist **587** (mit Anmeldung, verschlüsselt). Port 25 ist
+  oft gesperrt. Erreichbar?
+  `Test-NetConnection smtp.example.com -Port 587` (`TcpTestSucceeded : True`).
+- `$MailVon`: eine Adresse **des SMTP-Kontos**. Ein fremder Absender (z. B.
+  eine Firmenadresse über den Server des Internetanbieters) wird oft
+  abgewiesen oder landet im Spam (SPF/DMARC).
+
 SMTP-Passwort ablegen, lesbar nur für SYSTEM und Administratoren
-(entfällt bei einem Relay ohne Anmeldung, dann `$SmtpUser = ''`):
+(entfällt bei einem Relay ohne Anmeldung, dann `$SmtpUser = ''`).
+**Nicht** mit `Set-Content ... 'Passwort'` - PowerShell speichert jeden
+getippten Befehl im Klartext im Verlauf
+(`%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`).
+Stattdessen mit Notepad:
 
 ```powershell
-Set-Content C:\caddy\smtp-passwort.txt 'GEHEIM'
+notepad C:\caddy\smtp-passwort.txt     # "Neue Datei erstellen?" - Ja; nur das Passwort, speichern
 icacls C:\caddy\smtp-passwort.txt /inheritance:r /grant:r "*S-1-5-18:R" "*S-1-5-32-544:R"
+(Get-Item C:\caddy\smtp-passwort.txt).Length    # nicht 0
 ```
 
 Von Hand testen:
@@ -219,8 +249,12 @@ $t = New-ScheduledTaskTrigger -Daily -At 08:00
 Register-ScheduledTask -TaskName 'Caddy-Pruefung' -Action $a -Trigger $t `
     -User 'SYSTEM' -RunLevel Highest
 Start-ScheduledTask 'Caddy-Pruefung'
+Start-Sleep 20                         # die Aufgabe läuft im Hintergrund
 Get-Content C:\caddy\log\pruefung.log -Tail 1
 ```
+
+Die letzte Zeile muss die Uhrzeit von eben tragen - sonst ist die Aufgabe
+noch nicht fertig, kurz warten und erneut lesen.
 
 ## 7. Neustart testen
 
@@ -243,19 +277,27 @@ mehrmals klicken.
 ## 9. Optional: HSTS
 
 Erst wenn der Rückweg auf HTTP nicht mehr gebraucht wird: im Caddyfile die
-Zeile `header Strict-Transport-Security ...` einkommentieren, dann
-`caddy reload` wie oben.
+Zeile `header Strict-Transport-Security ...` einkommentieren, dann den
+Dienst neu starten wie unten.
 
 ## Später
 
-**Caddyfile geändert:** `C:\caddy\caddy.exe reload --config C:\caddy\Caddyfile`
-(ohne Unterbrechung).
+**Caddyfile geändert:**
+
+```powershell
+C:\caddy\caddy.exe validate --config C:\caddy\Caddyfile    # erst prüfen
+sc.exe stop caddy
+sc.exe start caddy
+```
+
+Nicht `caddy reload` - das braucht die Verwaltungsschnittstelle, die mit
+`admin off` abgeschaltet ist (Schritt 3).
 
 **Caddy aktualisieren:**
 
 ```powershell
 sc.exe stop caddy
-Invoke-WebRequest "https://caddyserver.com/api/download?os=windows&arch=amd64" -OutFile C:\caddy\caddy.exe
+Invoke-WebRequest -UseBasicParsing "https://caddyserver.com/api/download?os=windows&arch=amd64" -OutFile C:\caddy\caddy.exe
 sc.exe start caddy
 ```
 
@@ -278,4 +320,63 @@ sc.exe start caddy
 | `Timeout during connect` in `caddy.log` | Port 80 nicht von außen auf den Server weitergeleitet |
 | `Anwendung antwortet mit '502'` | JBoss läuft nicht oder anderer Port im Caddyfile |
 | Anmeldung geht, erster Klick führt ins Leere | JBoss noch nicht umgestellt (Schritt 8) |
-| Mail kommt nicht | `C:\caddy\log\pruefung.log`; SMTP-Werte im Skript, Passwortdatei |
+| Mail kommt nicht | `C:\caddy\log\pruefung.log`; SMTP-Werte im Skript, Passwortdatei, Absender (`$MailVon`) |
+| `Zugriff verweigert` bei `New-NetFirewallRule` / `[SC] OpenSCManager FEHLER 5` | PowerShell nicht als Administrator gestartet |
+| `Kein TLS auf Port 443` in `pruefung.log` | `$Domain` in `pruefung.ps1` stimmt nicht mit dem Caddyfile überein, oder Caddy läuft nicht |
+| `Anwendung antwortet mit '000' (... SEC_E_UNTRUSTED_ROOT ...)` | Zertifikat nicht vertrauenswürdig - im Testmodus (`tls internal`) erwartet |
+| `caddy reload`: `connection refused ... localhost:2019` | `admin off` im Caddyfile - Dienst neu starten statt reload |
+
+## Testlauf ohne Let's Encrypt
+
+Den Ablauf einmal ohne Kunden durchspielen - auf einem eigenen
+Windows-Rechner oder in einer Windows-VM, auf der ein JBoss (oder ein
+anderer Webserver) auf `127.0.0.1:28080` läuft. Let's Encrypt erreicht den
+Rechner nicht; Caddy stellt das Zertifikat deshalb selbst aus. Port 80/443
+von außen, Firewall-Regel und DNS entfallen, getestet wird über
+`127.0.0.1` mit `--resolve`.
+
+Abweichungen von den Schritten oben:
+
+- **Schritt 0, 1 und 4** entfallen.
+- **Schritt 3:** Als Domain einen Testnamen eintragen, z. B.
+  `profi.test.local`, und die beiden Testzeilen einkommentieren:
+  `skip_install_trust` (oben, damit Caddy seine Test-Zertifizierungsstelle
+  nicht in Windows einträgt) und `tls internal` (im Block der Domain).
+- **Schritt 5** wie beschrieben (braucht Administratorrechte). Ohne
+  Administratorrechte stattdessen im Vordergrund starten - das Fenster
+  offen lassen, Strg+C beendet:
+  ```powershell
+  C:\caddy\caddy.exe run --config C:\caddy\Caddyfile
+  ```
+  Im `caddy.log` muss `certificate obtained successfully ... "issuer":"local"` stehen.
+
+Prüfen (`-k`, weil Windows dem Test-Zertifikat nicht vertraut):
+
+```powershell
+$d = 'profi.test.local'
+curl.exe -sk -o NUL -w "%{http_code}`n" --resolve "${d}:443:127.0.0.1" "https://$d/profi/"    # 200 oder 302
+curl.exe -sI --resolve "${d}:80:127.0.0.1" "http://$d/profi/" | Select-Object -First 1       # 308
+curl.exe -sk -o NUL -w "%{http_code}`n" --resolve "${d}:443:127.0.0.1" "https://$d/"           # 404
+curl.exe -skI --resolve "${d}:443:127.0.0.1" "https://$d/profi/" | Select-String Location
+```
+
+Zeigt die letzte Zeile eine Weiterleitung auf `http://...`, ist das
+Backend noch nicht auf den Betrieb hinter HTTPS umgestellt (Schritt 8) -
+genau das, was die Umstellung behebt.
+
+**Schritt 6** mit `$Domain = 'profi.test.local'`. Im Testmodus meldet
+`pruefung.ps1` absichtlich drei Probleme und schickt die Mail - so ist
+gleich der Versand geprüft:
+
+| Meldung | warum im Test |
+|---|---|
+| `Zertifikat laeuft in 0 Tagen ab` | Caddys eigene Zertifikate gelten nur 12 Stunden, Caddy erneuert sie laufend |
+| `Test-Zertifikat aktiv (tls internal ...)` | dafür ist die Prüfung da: `tls internal` darf beim Kunden nicht stehen bleiben |
+| `Anwendung antwortet mit '000' (... SEC_E_UNTRUSTED_ROOT ...)` | das Skript prüft das Zertifikat (ohne `-k`) - mit Let's Encrypt kommt `200` |
+
+Aufräumen (als Administrator):
+
+```powershell
+Unregister-ScheduledTask -TaskName 'Caddy-Pruefung' -Confirm:$false
+sc.exe stop caddy; sc.exe delete caddy
+```

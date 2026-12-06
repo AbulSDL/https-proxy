@@ -1,18 +1,33 @@
 # Caddy als HTTPS-Proxy vor dem JBoss (Variante D, nur Windows).
 # Kopieren nach C:\caddy\Caddyfile, Werte mit <...> ersetzen.
 # Pfade mit / schreiben, nicht mit \.
-
 {
-	email <admin@kunde.at>              # Let's-Encrypt-Konto, bekommt Ablaufwarnungen
+	# Let's-Encrypt-Konto, bekommt Ablaufwarnungen
+	email <admin@kunde.at>
+
+	# Verwaltungsschnittstelle (localhost:2019) aus: sie hat keine Anmeldung,
+	# jeder angemeldete Benutzer koennte sonst Caddy (laeuft als SYSTEM)
+	# umkonfigurieren. Folge: Aenderungen mit Dienst-Neustart statt "caddy reload".
+	admin off
+
+	# Caddy selbst, u. a. Zertifikatsfehler
 	log {
-		output file C:/caddy/log/caddy.log  # Caddy selbst, u. a. Zertifikatsfehler
+		output file C:/caddy/log/caddy.log
 	}
+
 	# Probelauf gegen die Let's-Encrypt-Testumgebung (wie cert-issue.sh --trocken).
-	# Nach erfolgreichem Test entfernen und "caddy reload" ausführen.
+	# Nach erfolgreichem Test entfernen und den Dienst neu starten.
 	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+
+	# Nur fuer einen lokalen Test ohne Let's Encrypt (siehe Anleitung,
+	# "Testlauf ohne Let's Encrypt"), zusammen mit "tls internal" unten.
+	# skip_install_trust
 }
 
 <profi.kunde.at> {
+	# Nur lokaler Test: Zertifikat selbst ausstellen statt Let's Encrypt
+	# tls internal
+
 	log {
 		output file C:/caddy/log/zugriff.log
 	}
@@ -21,7 +36,7 @@
 		max_size 50MB
 	}
 
-	# HSTS erst, wenn der Rückweg auf HTTP nicht mehr gebraucht wird
+	# HSTS erst, wenn der Rueckweg auf HTTP nicht mehr gebraucht wird
 	# header Strict-Transport-Security "max-age=31536000"
 
 	redir /profi /profi/ 301

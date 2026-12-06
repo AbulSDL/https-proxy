@@ -1,6 +1,7 @@
 # Erzeugt von scripts/render.sh aus sites/{{SITE}}.env - nicht von Hand ändern.
 server {
-    listen {{LISTEN_PORT}} ssl;
+    # default_server nur, wenn diese Instanz allein auf dem Port liegt
+    listen {{LISTEN_PORT}} ssl{{STANDARD}};
     {{LISTEN6}}
     http2 on;
     server_name {{DOMAIN}};

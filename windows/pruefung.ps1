@@ -36,7 +36,9 @@ try {
     try {
         $annehmen = [Net.Security.RemoteCertificateValidationCallback] { $true }
         $ssl = [Net.Security.SslStream]::new($tcp.GetStream(), $false, $annehmen)
-        $ssl.AuthenticateAsClient($Domain)
+        # TLS 1.2 ausdruecklich: ohne Angabe nimmt .NET unter PowerShell 5.1
+        # auf aelteren Windows-Servern ggf. nur TLS 1.0, das Caddy ablehnt
+        $ssl.AuthenticateAsClient($Domain, $null, [Security.Authentication.SslProtocols]::Tls12, $false)
         $zert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate)
     } finally {
         $tcp.Close()
@@ -52,14 +54,24 @@ try {
         $probleme += "Zertifikat aus der Let's-Encrypt-Testumgebung (acme_ca im Caddyfile?): $($zert.Issuer)"
     }
 } catch {
-    $probleme += "Kein TLS auf Port 443 fuer ${Domain}: $($_.Exception.Message)"
+    # Die innerste Ausnahme nennt die eigentliche Ursache ("SSPI-Aufruf" allein sagt nichts)
+    $ex = $_.Exception
+    while ($ex.InnerException) { $ex = $ex.InnerException }
+    $probleme += "Kein TLS auf Port 443 fuer ${Domain}: $($ex.Message) - steht `$Domain so auch im Caddyfile?"
     $tage = '?'
 }
 
 # 3. Anwendung hinter dem Proxy
-$code = & curl.exe -s -o NUL -m 15 -w '%{http_code}' --resolve "${Domain}:443:127.0.0.1" "https://$Domain$AppPath"
+# --stderr - : curl-Fehlermeldung (z. B. Zertifikat nicht vertrauenswuerdig)
+# landet in der Ausgabe statt verloren zu gehen. Letzte Zeile = HTTP-Code.
+$ausgabe = @(& curl.exe -sS --stderr - -o NUL -m 15 -w '%{http_code}' --resolve "${Domain}:443:127.0.0.1" "https://$Domain$AppPath")
+$code = $ausgabe[-1]
+$curlFehler = $ausgabe | Select-Object -SkipLast 1 | Select-Object -First 1
 if ($code -notmatch '^[23]') {
-    $probleme += "Anwendung antwortet mit '$code' (502/504 = JBoss nicht erreichbar, 000 = keine Verbindung)"
+    $text = "Anwendung antwortet mit '$code'"
+    if ($curlFehler) { $text += " ($curlFehler)" }
+    $text += ' - 502/504 = JBoss nicht erreichbar, 000 = keine Verbindung oder Zertifikat abgelehnt'
+    $probleme += $text
 }
 
 # Ergebnis
