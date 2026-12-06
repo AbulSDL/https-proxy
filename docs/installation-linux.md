@@ -306,11 +306,12 @@ selbst neu (ein Reload sähe die neue Datei nicht).
 | Meldung | Ursache |
 |---|---|
 | `Timeout during connect` bei cert-issue | Port 80 nicht von außen auf den Host weitergeleitet |
+| `does not end with a valid public suffix` bei cert-issue | keine öffentliche Domain (z. B. `.local`) - Let's Encrypt unmöglich, im Test Platzhalter-Zertifikat |
+| `FEHLER: host.env: Instanz 'x' in SITES, aber sites/x.env fehlt` | Name in `SITES` und Dateiname in `sites/` stimmen nicht überein |
 | `nginx startet nicht` / `nginx läuft nicht` | `docker logs profineo-proxy` lesen, `scripts/render.sh` erneut |
 | cert-issue scheitert trotz offenem Port 80 | AAAA-Eintrag der Domain, aber kein IPv6 am Host |
 | Anmeldung geht, erster Klick führt ins Leere | JBoss noch nicht umgestellt (Schritt 8) |
 | `Anwendung antwortet mit '502'` | `BACKEND` falsch oder JBoss läuft nicht |
-
 | `$'\r': command not found` | Repo unter Windows kopiert, Zeilenenden CRLF - mit `git clone` direkt auf dem Host holen |
 | `docker: command not found` nach `apt install docker` | falsches Paket - Docker wie in Schritt 1 installieren |
 | `nslookup` zeigt andere Adresse als erwartet | `nslookup`/`dig` übergehen `/etc/hosts` - `getent hosts <domain>` prüfen |

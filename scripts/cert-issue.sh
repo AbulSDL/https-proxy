@@ -32,9 +32,19 @@ certbot_certonly() {
         --key-type ecdsa --non-interactive "$@"
 }
 
+# Häufige certbot-Meldungen und ihre Ursache. Die eigentliche Meldung steht
+# in der certbot-Ausgabe darüber.
+ursachen() {
+    warnung "Ursache steht in der certbot-Meldung oben. Häufig:"
+    warnung "  'Timeout during connect' / 'Connection refused' = Port 80 nicht von außen auf diesen Host weitergeleitet"
+    warnung "  'public suffix' = keine öffentliche Domain (z. B. .local) - im Test Platzhalter-Zertifikat verwenden"
+    warnung "  'NXDOMAIN' / 'no valid A records' = Domain zeigt nicht auf die öffentliche IP"
+    warnung "  'too many certificates' = Let's-Encrypt-Limit erreicht, später erneut"
+}
+
 info "Trockenlauf gegen die Let's-Encrypt-Testumgebung ..."
 certbot_certonly --dry-run \
-    || fehler "Trockenlauf fehlgeschlagen. 'Timeout during connect' = Port-80-Weiterleitung fehlt."
+    || { ursachen; fehler "Trockenlauf fehlgeschlagen"; }
 (( nur_trocken )) && { info "Trockenlauf erfolgreich (--trocken: kein echtes Zertifikat geholt)"; exit 0; }
 
 # Ein Platzhalter-Zertifikat (z. B. selbst ausgestellt) liegt im Weg:
@@ -51,6 +61,7 @@ if ! certbot_certonly; then
         mv "$ablage" "letsencrypt/live/$DOMAIN"
         warnung "Platzhalter-Zertifikat zurückgelegt"
     fi
+    ursachen
     fehler "Zertifikat konnte nicht geholt werden"
 fi
 

@@ -18,7 +18,8 @@ nginx und certbot [Caddy](https://caddyserver.com) als Windows-Dienst - ein
 Programm, das Zertifikate selbst holt und erneuert. Die Skripte dieses
 Repos gibt es dort nicht; Prüfung und Fehlermail übernimmt
 `windows/pruefung.ps1`. Anleitung:
-[installation-windows.md](installation-windows.md) (noch ungetestet).
+[installation-windows.md](installation-windows.md) (im Testmodus ohne
+Let's Encrypt durchgespielt, beim Kunden noch nicht eingesetzt).
 
 Reihenfolge der Empfehlung: A oder C (nichts beim Kunden), dann B (auch als
 Linux-VM auf dem Windows-Server), erst dann D.
@@ -166,8 +167,9 @@ profi.kunde.at {
 - Caddy leitet HTTP selbst auf HTTPS um (Code `308`) und gibt Host und
   `X-Forwarded-Proto` von selbst weiter. Der JBoss wird genauso umgestellt
   wie bei den anderen Varianten.
-- **Fehlt gegenüber diesem Repo:** Ablaufwarnung per Mail und Prüfung, ob
-  der JBoss antwortet - unter Windows als geplante Aufgabe nachzubauen.
+- **Prüfung und Fehlermail** übernimmt `windows/pruefung.ps1` als geplante
+  Aufgabe (Ablaufwarnung, Test-Zertifikat, Antwort des JBoss) - das
+  Gegenstück zu `cert-check.sh` und den Timern unter Linux.
 
 Ein eigener Windows-Server nur für den Proxy ist nicht vorgesehen: Er
 kostet Lizenz und Wartung, ohne mehr zu können als D. Steht ein zweiter
@@ -219,5 +221,10 @@ Was dabei gilt:
   erreichbarer JBoss fällt dort als `502`/`504` auf.
 - **Nur HTTP.** Protokolle wie JMS oder Remoting laufen nicht über diesen
   Proxy.
+- **Clients ohne SNI** (ältere MDE-Geräte, Aufruf über die IP-Adresse):
+  Liegt nur eine Instanz auf einem Port, bekommt sie auch diese
+  Verbindungen. Teilen sich mehrere Domains einen Port (z. B. 443), lehnt
+  nginx Verbindungen ohne passenden Namen ab - solche Geräte brauchen dann
+  einen eigenen Port.
 
 Neue Instanz auf einem eingerichteten Proxy: [neue-instanz.md](neue-instanz.md).

@@ -41,8 +41,17 @@ trap 'rm -rf "$neu"' EXIT
 
 declare -A domains=()      # Domain -> 1
 declare -A weiterleiten=() # Domain -> 1, wenn eine Instanz mit Zertifikat auf 443 liegt
-declare -A tls_ports=()    # Port -> 1
+declare -A tls_anzahl=()   # Port -> Anzahl Instanzen mit Zertifikat auf diesem Port
 declare -A belegt=()       # "Domain:Port" -> Instanz
+
+# Vorab zählen, wie viele Instanzen mit Zertifikat sich einen Port teilen.
+# Liegt nur eine auf dem Port, wird sie dort default_server: Clients ohne
+# SNI (ältere MDE-Geräte, Aufruf über die IP) bekommen dann ihr Zertifikat.
+# Erst bei mehreren lehnt ein eigener Standard-Server unbekannte Namen ab.
+for s in $SITES; do
+    site_laden "$s"
+    zert_vorhanden "$DOMAIN" && tls_anzahl[$LISTEN_PORT]=$(( ${tls_anzahl[$LISTEN_PORT]:-0} + 1 ))
+done
 
 hsts_zeile() {
     if (( HSTS > 0 )); then
@@ -65,13 +74,14 @@ for s in $SITES; do
     domains[$DOMAIN]=1
 
     if zert_vorhanden "$DOMAIN"; then
+        standard=''
+        (( tls_anzahl[$LISTEN_PORT] == 1 )) && standard=' default_server'
         vorlage nginx/templates/site.conf.tmpl \
             SITE="$s" DOMAIN="$DOMAIN" LISTEN_PORT="$LISTEN_PORT" BACKEND="$BACKEND" \
             APP_PATH="$APP_PATH" APP_PATH_OHNE="${APP_PATH%/}" \
-            CLIENT_MAX_BODY_SIZE="$CLIENT_MAX_BODY_SIZE" \
-            LISTEN6="$(listen6 "$LISTEN_PORT" ssl)" HSTS_ZEILE="$(hsts_zeile)" \
+            CLIENT_MAX_BODY_SIZE="$CLIENT_MAX_BODY_SIZE" STANDARD="$standard" \
+            LISTEN6="$(listen6 "$LISTEN_PORT" "ssl$standard")" HSTS_ZEILE="$(hsts_zeile)" \
             > "$neu/site-$s.conf"
-        tls_ports[$LISTEN_PORT]=1
         (( LISTEN_PORT == 443 )) && weiterleiten[$DOMAIN]=1
         info "  $s: https://$DOMAIN:$LISTEN_PORT$APP_PATH -> http://$BACKEND"
     else
@@ -91,12 +101,14 @@ for d in "${!domains[@]}"; do
         LISTEN6="$(listen6 80)" > "$neu/http-$d.conf"
 done
 
-for p in "${!tls_ports[@]}"; do
+for p in "${!tls_anzahl[@]}"; do
+    (( tls_anzahl[$p] > 1 )) || continue
     vorlage nginx/templates/default-tls.conf.tmpl LISTEN_PORT="$p" \
         LISTEN6="$(listen6 "$p" "ssl default_server")" > "$neu/default-tls-$p.conf"
 done
 
-# Prüfen mit genau dem Image, das auch läuft
+# Prüfen mit dem Image aus compose.yaml/host.env - läuft ein anderes,
+# wird der Container unten neu erstellt
 image=$(dc config --images nginx)
 docker run --rm \
     -v "$REPO_DIR/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
@@ -115,19 +127,29 @@ find nginx/conf.d -maxdepth 1 -name '*.conf' -delete
 cp "$neu"/*.conf nginx/conf.d/
 info "nginx/conf.d/ aktualisiert"
 
+starten() {  # starten <compose-Optionen>
+    dc up -d "$@" nginx
+    sleep 2
+    nginx_laeuft || fehler "nginx startet nicht - siehe: docker logs profineo-proxy"
+}
+
 if nginx_laeuft; then
-    # Nach "git pull" sieht der laufende Container noch die alte nginx.conf
-    # (Bind-Mount hängt am Inode). Dann reicht ein Reload nicht.
-    if ! docker exec profineo-proxy cat /etc/nginx/nginx.conf | cmp -s - nginx/nginx.conf; then
-        dc up -d --force-recreate nginx
+    # Nach "git pull" reicht ein Reload nicht, wenn sich
+    #  - das Image geändert hat (compose.yaml oder NGINX_IMAGE in host.env):
+    #    der Container läuft sonst weiter mit dem alten
+    #  - nginx.conf geändert hat: der Bind-Mount hängt am Inode der alten Datei
+    laufend=$(docker inspect -f '{{.Config.Image}}' profineo-proxy)
+    if [[ $laufend != "$image" ]]; then
+        starten --force-recreate
+        info "Image geändert ($laufend -> $image) - Container neu erstellt"
+    elif ! docker exec profineo-proxy cat /etc/nginx/nginx.conf | cmp -s - nginx/nginx.conf; then
+        starten --force-recreate
         info "nginx.conf geändert - Container neu erstellt"
     else
         docker exec profineo-proxy nginx -s reload
         info "nginx neu geladen"
     fi
 else
-    dc up -d nginx
-    sleep 2
-    nginx_laeuft || fehler "nginx startet nicht - siehe: docker logs profineo-proxy"
+    starten
     info "nginx gestartet"
 fi

@@ -1,6 +1,8 @@
 # Erzeugt von scripts/render.sh - nicht von Hand ändern.
 # Port {{LISTEN_PORT}}: TLS-Verbindungen mit unbekanntem Hostnamen ablehnen,
 # statt ihnen das Zertifikat einer Instanz zu zeigen.
+# Nur erzeugt, wenn sich mehrere Instanzen den Port teilen. Clients ohne
+# SNI (ältere Geräte, Aufruf über die IP) werden hier abgewiesen.
 server {
     listen {{LISTEN_PORT}} ssl default_server;
     {{LISTEN6}}
